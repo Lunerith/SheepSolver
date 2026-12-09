@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f4f2e9">
+  <title>羊了个羊 · 牌局路线</title>
+  <style>
+    :root{color-scheme:light;--page:#f4f2e9;--paper:#fffefa;--paper-green:#f1f6e9;--ink:#233329;--muted:#6e7d70;--line:#dce4d8;--green:#4d7955;--green-dark:#315b3b;--gold:#c98426;--shadow:0 12px 32px #34452b12}
+    *{box-sizing:border-box}html{min-width:320px;background:var(--page)}body{margin:0;color:var(--ink);font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;background:radial-gradient(ellipse at 12% 0%,#e6efd9 0,transparent 32rem),var(--page)}
+    button,select{font:inherit}button{min-height:44px;padding:9px 14px;border:1px solid var(--line);border-radius:12px;background:#fffefa;color:var(--ink);font-weight:650;cursor:pointer;transition:background .16s,border-color .16s,transform .16s}button:hover:not(:disabled){border-color:#9cb99b;background:#f5f9f0;transform:translateY(-1px)}button:disabled{opacity:.48;cursor:not-allowed}button:focus-visible,select:focus-visible{outline:3px solid #8db58c;outline-offset:2px}
+    .topbar{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px max(22px,calc((100vw - 1580px)/2));border-bottom:1px solid #dbe3d7;background:#fffefaad;backdrop-filter:blur(14px)}.brand{display:flex;align-items:center;gap:13px}.brand-mark{display:grid;place-items:center;width:42px;height:42px;border-radius:14px;background:#e5efdc;color:var(--green-dark);font-size:23px}.brand h1{margin:0;font-size:19px;letter-spacing:-.02em}.brand p{margin:2px 0 0;color:var(--muted);font-size:13px}.match-meta{max-width:50%;color:var(--muted);font-size:13px;text-align:right;overflow-wrap:anywhere}
+    main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(350px,.75fr);gap:18px;width:min(1580px,100%);margin:0 auto;padding:20px 22px 28px;align-items:start}.panel{min-width:0;border:1px solid #dfe5d9;border-radius:20px;background:var(--paper);box-shadow:var(--shadow)}.board-panel{padding:20px}.route-panel{padding:18px;position:sticky;top:14px}.panel-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:16px}.eyebrow{color:var(--green);font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}.panel-heading h2{margin:3px 0 0;font-size:19px}.controls{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.control{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;font-weight:650}.control select{min-height:42px;padding:8px 32px 8px 12px;border:1px solid var(--line);border-radius:11px;background:#fffefa;color:var(--ink);font-weight:650}.board-count{color:var(--muted);font-size:13px}.legend{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.legend-item{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid #e4e9de;border-radius:999px;background:#fafbf6;color:#536454;font-size:12px}.legend-item img{width:23px;height:24px;object-fit:contain}
+    .board-wrap{position:relative;isolation:isolate;display:flex;align-items:center;justify-content:center;overflow:auto;min-height:560px;height:min(70vh,820px);padding:24px;border:1px solid #d8e3d2;border-radius:16px;background-color:#f5f8f0;background-image:linear-gradient(#cbd9c344 1px,transparent 1px),linear-gradient(90deg,#cbd9c344 1px,transparent 1px),radial-gradient(ellipse at center,#ffffffa8 0,transparent 74%);background-size:34px 34px,34px 34px,auto;background-position:center center}
+    #board{position:relative;flex:none;border-radius:14px}.tile{position:absolute;width:var(--tile-w,60px);height:var(--tile-h,70px);display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px solid #ffffffd9;border-radius:12px;box-shadow:0 4px 8px #263c251c,0 1px 2px #263c2522;font-weight:700;transition:filter .16s,opacity .16s,transform .16s}.tile img{width:75%;height:72%;object-fit:contain;filter:drop-shadow(0 1px 1px #4b3e2030)}.tile small{font-size:10px;font-weight:700;opacity:.72}.tile.current{outline:3px solid #e3a33e;outline-offset:2px;z-index:100!important;transform:scale(1.08);box-shadow:0 6px 18px #d4943c44}.tile.lightning-auto{outline-color:#79d95a;z-index:99!important}.tile.done{filter:grayscale(1);opacity:.2}
+    .type-0{background:#dceecb}.type-1{background:#ffe5bd}.type-2{background:#f8edb9}.type-3{background:#dce9f4}.type-4{background:#eee0f4}.type-5{background:#f4dfe1}.type-6{background:#e7edcf}.type-7{background:#f5dfbd}
+    .helper{display:flex;gap:9px;align-items:flex-start;margin:13px 2px 0;color:var(--muted);font-size:12px}.helper-mark{color:var(--green);font-weight:800}.summary{display:flex;gap:10px;align-items:center;margin:0 0 14px;padding:12px 14px;border:1px solid #dbe9d7;border-radius:13px;background:#eff7eb;color:#3d6944;font-size:13px;font-weight:700}.summary:before{content:"✓";display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;background:#d9ebd3;color:#3d7547}.summary.fail{border-color:#f1dddd;background:#fff0ed;color:#9e4c42}.summary.fail:before{content:"!";background:#f5d8d3;color:#9e4c42}
+    .stepbox{padding:17px;border:1px solid #e2e8dd;border-radius:16px;background:linear-gradient(145deg,#fffefa,#f8faf3)}.stepnum{color:var(--muted);font-size:12px;font-weight:750}.target{display:flex;align-items:center;gap:10px;margin:9px 0 8px;color:#bd7620;font-size:20px;font-weight:800}.target img{width:46px;height:48px;object-fit:contain}.target small{color:var(--muted);font-size:13px}.stepmeta{color:var(--muted);font-size:13px}.step-actions{display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:8px;margin-top:15px}.step-actions button{padding:8px 9px;font-size:13px}.step-actions #next{border-color:var(--green);background:var(--green);color:white}.step-actions #next:hover:not(:disabled){background:var(--green-dark)}
+    .list-heading{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin:18px 2px 8px}.list-heading h3{margin:0;font-size:14px}.list-heading span{color:var(--muted);font-size:12px}.step-list{max-height:min(43vh,480px);overflow:auto;margin:0;padding:0;list-style:none;border:1px solid #e4e9e0;border-radius:13px}.step-list li+li{border-top:1px solid #edf0e9}.step-list button{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;padding:8px 11px;border:0;border-radius:0;background:transparent;text-align:left;color:#66766a;font-size:13px;font-weight:550}.step-list button .step-index{flex:none;width:29px;color:#9aa69a;font-variant-numeric:tabular-nums}.step-list button.active{background:#f0f6e9;color:#355f3b;font-weight:750}.step-list button.active .step-index{color:var(--green)}.step-list button.past{color:#739079}.step-list button:hover:not(:disabled){transform:none;background:#f8faf4}
+    @media(max-width:1000px){main{grid-template-columns:minmax(0,1fr) minmax(320px,.82fr);padding:16px}.board-panel{padding:16px}.route-panel{padding:15px}.board-wrap{min-height:500px;height:64vh}}
+    @media(max-width:760px){.topbar{align-items:flex-start;padding:14px 16px}.brand h1{font-size:17px}.match-meta{max-width:44%;font-size:11px}main{grid-template-columns:1fr;gap:13px;padding:12px}.route-panel{position:static}.board-wrap{min-height:440px;height:58vh;padding:14px}.panel-heading{flex-direction:column;gap:10px}.controls{width:100%}.step-list{max-height:38vh}}
+    @media(max-width:420px){.board-panel,.route-panel{padding:12px;border-radius:16px}.board-wrap{min-height:390px;height:52vh}.step-actions{grid-template-columns:1fr 1.2fr}.step-actions #reset{grid-column:1/-1}.match-meta{max-width:42%}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><div class="brand-mark" aria-hidden="true">♧</div><div><h1>羊了个羊 · 牌局路线</h1><p>按步骤在游戏里手动点击</p></div></div>
+    <div class="match-meta" id="match-meta"></div>
+  </header>
+  <main>
+    <section class="panel board-panel" aria-labelledby="board-heading">
+      <div class="panel-heading"><div><div class="eyebrow">Board map</div><h2 id="board-heading">牌面分布</h2></div>
+        <div class="controls"><label class="control">关卡<select id="level" aria-label="选择关卡"></select></label><label class="control">图层<select id="layer" aria-label="筛选牌面图层"></select></label><span class="board-count" id="board-count"></span></div>
+      </div>
+      <div id="legend" class="legend" aria-label="牌面图例"></div>
+      <div class="board-wrap" id="board-wrap" aria-label="牌面图示区域"><div id="board"></div></div>
+      <p class="helper"><span class="helper-mark" aria-hidden="true">✳</span><span>金色描边标出当前要点击的牌。已完成步骤会淡出；选择单层可查看牌面叠放关系。</span></p>
+    </section>
+    <section class="panel route-panel" aria-labelledby="route-heading">
+      <div class="panel-heading"><div><div class="eyebrow">Your next move</div><h2 id="route-heading">解题步骤</h2></div></div>
+      <div id="summary" class="summary" role="status" aria-live="polite"></div>
+      <div class="stepbox"><div id="stepnum" class="stepnum"></div><div id="target" class="target"></div><div id="stepmeta" class="stepmeta"></div>
+        <div class="step-actions"><button id="prev">上一步</button><button id="next">已点，下一步</button><button id="reset">回到第一步</button></div>
+      </div>
+      <div class="list-heading"><h3>完整路线</h3><span id="route-count"></span></div>
+      <ul id="steps" class="step-list" aria-label="完整解题步骤"></ul>
+    </section>
+  </main>
+  <script>
+    const DATA=__BOARD_DATA__;
+    const levelSelect=document.querySelector('#level'),layerSelect=document.querySelector('#layer'),board=document.querySelector('#board'),boardWrap=document.querySelector('#board-wrap');
+    const summary=document.querySelector('#summary'),stepnum=document.querySelector('#stepnum'),target=document.querySelector('#target'),stepmeta=document.querySelector('#stepmeta'),stepList=document.querySelector('#steps');
+    let levelIndex=0,stepIndex=0;
+    document.querySelector('#match-meta').textContent=`牌局 ${DATA.id} · ${new Date(DATA.capturedAt).toLocaleString()}`;
+    DATA.levels.forEach((l,i)=>{const o=document.createElement('option');o.value=i;o.textContent=`第 ${l.levelIndex} 关 · ${l.cards.length} 张`;levelSelect.append(o)});
+    function current(){return DATA.levels[levelIndex]}
+    function iconInfo(type){return DATA.icons[String(type)]||{name:`牌型 ${type}`,src:''}}
+    function syncLayers(l){
+      const layers=[...new Set(l.cards.map(c=>c.layer))].sort((a,b)=>a-b),oldValue=layerSelect.value;
+      layerSelect.replaceChildren();const all=document.createElement('option');all.value='all';all.textContent='全部图层';layerSelect.append(all);
+      layers.forEach(n=>{const o=document.createElement('option');o.value=String(n);o.textContent=`第 ${n} 层`;layerSelect.append(o)});
+      layerSelect.value=[...layerSelect.options].some(o=>o.value===oldValue)?oldValue:'all';
+      return layerSelect.value;
+    }
+    function draw(){
+      const l=current(),steps=l.steps||[],selected=syncLayers(l),layers=[...new Set(l.cards.map(c=>c.layer))].sort((a,b)=>a-b);
+      board.replaceChildren();
+      if(l.cards.length){
+        const minX=Math.min(...l.cards.map(c=>c.x)),maxX=Math.max(...l.cards.map(c=>c.x)),minY=Math.min(...l.cards.map(c=>c.y)),maxY=Math.max(...l.cards.map(c=>c.y));
+        const roomW=Math.max(260,boardWrap.clientWidth-72),roomH=Math.max(260,boardWrap.clientHeight-72);
+        const tileW=Math.max(38,Math.min(62,roomW/(maxX-minX+9),(roomH/(maxY-minY+10))*1.16)),tileH=tileW*1.16,unit=tileW/8.2;
+        const w=(maxX-minX)*unit+tileW+32,h=(maxY-minY)*unit+tileH+32;
+        board.style.width=`${w}px`;board.style.height=`${h}px`;board.style.setProperty('--tile-w',`${tileW}px`);board.style.setProperty('--tile-h',`${tileH}px`);
+        const next=steps[stepIndex],done=new Set(steps.slice(0,stepIndex).flatMap(s=>[s.cardIndex,...(s.autoClearedCardIndices||[])])),autoNow=new Set(next?.autoClearedCardIndices||[]);
+        for(const c of l.cards){if(selected!=='all'&&String(c.layer)!==selected)continue;const icon=iconInfo(c.type),e=document.createElement('div');
+          e.className=`tile type-${c.type%8}${next&&next.cardIndex===c.index?' current':''}${autoNow.has(c.index)?' current lightning-auto':''}${done.has(c.index)?' done':''}`;
+          e.style.left=`${16+(c.x-minX)*unit}px`;e.style.top=`${16+(c.y-minY)*unit}px`;e.style.zIndex=c.layer;e.title=`${c.id} · ${icon.name}（${c.type}）· 第 ${c.layer} 层`;
+          const img=document.createElement('img');img.src=icon.src;img.alt=icon.name;const layer=document.createElement('small');layer.textContent=`L${c.layer}`;e.append(img,layer);board.append(e);
+        }
+      }else{board.style.width='100%';board.style.height='100%';board.textContent='当前关卡没有牌面数据'}
+      const types=[...new Set(l.cards.map(c=>c.type))].sort((a,b)=>a-b),legend=document.querySelector('#legend');legend.replaceChildren();
+      types.forEach(t=>{const icon=iconInfo(t),item=document.createElement('span'),img=document.createElement('img'),name=document.createElement('span');item.className='legend-item';img.src=icon.src;img.alt='';name.textContent=`${t} · ${icon.name}`;item.append(img,name);legend.append(item)});
+      document.querySelector('#board-count').textContent=`${l.cards.length} 张牌 · ${layers.length} 层`;
+      document.querySelector('#route-count').textContent=steps.length?`${steps.length} 步`:'暂无步骤';
+      summary.textContent=l.solved?`路线已生成 · ${steps.length} 步 · 搜索 ${l.exploredStates} 个状态 · ${l.elapsedMs} ms`:`暂未找到路线：${l.solveMessage}`;summary.classList.toggle('fail',!l.solved);
+      if(!l.solved||!steps.length){stepnum.textContent='';target.textContent='当前没有可用步骤';stepmeta.textContent=l.solveMessage;document.querySelector('#prev').disabled=true;document.querySelector('#next').disabled=true;stepList.replaceChildren();return}
+      if(stepIndex>=steps.length){stepnum.textContent=`已完成全部 ${steps.length} 步`;target.textContent='本关已点完';stepmeta.textContent='可以切换关卡查看下一局牌面。'}
+      else{const s=steps[stepIndex],icon=iconInfo(s.type);stepnum.textContent=`第 ${stepIndex+1} / ${steps.length} 步`;target.replaceChildren();const verb=document.createElement('span');verb.textContent=s.sourceMoveOutSlot?`取回第 ${s.sourceMoveOutSlot} 列`:'点击';const img=document.createElement('img');img.src=icon.src;img.alt=icon.name;const label=document.createElement('span');label.append(document.createTextNode(icon.name+' '));const type=document.createElement('small');type.textContent=`(${s.type})`;label.append(type);target.append(verb,img,label);stepmeta.textContent=`牌 ID：${s.cardId}${s.sourceMoveOutSlot?` · 来源：移出区第 ${s.sourceMoveOutSlot} 列`:` · 第 ${s.layer} 层 · 坐标 (${s.x}, ${s.y})`} · 点击后托盘 ${s.trayCountAfterClick}/6${s.clearedTriple?' · 将消除三张':''}${s.lightningTriggered?' · 闪电已触发，自动消除 '+(s.autoClearedCardIndices||[]).length+' 张牌':''}${(s.moveOutUsesAfterClick ?? (s.moveOutActivatedAfterClick ? 1 : 0)) > 0 ? ' · 连续移出 ' + (s.moveOutUsesAfterClick ?? 1) + ' 次' : ''}`}
+      stepList.replaceChildren();steps.forEach((x,i)=>{const li=document.createElement('li'),b=document.createElement('button'),num=document.createElement('span');b.type='button';b.className=(i===stepIndex?'active ':'')+(i<stepIndex?'past':'');b.setAttribute('aria-current',i===stepIndex?'step':'false');num.className='step-index';num.textContent=String(i+1).padStart(3,'0');b.append(num,document.createTextNode(`${iconInfo(x.type).name} · ${x.sourceMoveOutSlot?`移出区${x.sourceMoveOutSlot}列`:`L${x.layer} · (${x.x}, ${x.y})`}${x.clearedTriple?' · 三消':''}${x.lightningTriggered?' · 闪电自动消除':''}${(x.moveOutUsesAfterClick ?? (x.moveOutActivatedAfterClick ? 1 : 0)) > 0 ? ' · 移出×' + (x.moveOutUsesAfterClick ?? 1) : ''}`));b.onclick=()=>{stepIndex=i;draw()};li.append(b);stepList.append(li)});
+      document.querySelector('#prev').disabled=stepIndex===0;document.querySelector('#next').disabled=stepIndex>=steps.length;
+    }
+    levelSelect.onchange=()=>{levelIndex=Number(levelSelect.value);stepIndex=0;draw()};layerSelect.onchange=draw;
+    document.querySelector('#prev').onclick=()=>{stepIndex=Math.max(0,stepIndex-1);draw()};document.querySelector('#next').onclick=()=>{stepIndex=Math.min(current().steps.length,stepIndex+1);draw()};document.querySelector('#reset').onclick=()=>{stepIndex=0;draw()};
+    draw();if('ResizeObserver'in window)new ResizeObserver(()=>draw()).observe(boardWrap);else window.addEventListener('resize',draw);
+  </script>
+</body>
+</html>
