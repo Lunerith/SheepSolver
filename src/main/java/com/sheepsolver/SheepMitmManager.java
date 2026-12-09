@@ -98,6 +98,9 @@ public final class SheepMitmManager implements MitmManager {
             Files.write(exportedCaCertificate, caCertificate.getEncoded());
             log.info("根证书公钥文件：{}", exportedCaCertificate.toAbsolutePath());
         } catch (Exception e) {
+            if (e instanceof java.io.IOException && e.getCause() instanceof java.security.UnrecoverableKeyException) {
+                throw new IllegalStateException("证书密码错误，请重新输入", e);
+            }
             throw new IllegalStateException(
                     "初始化 HTTPS MITM 证书失败；请检查输入的密钥库密码，以及 CA 密钥库是否可读", e);
         }
@@ -263,12 +266,16 @@ public final class SheepMitmManager implements MitmManager {
 
     /** 返回当前 CA 是否已在 Windows 的受信任根证书库中。 */
     public boolean isTrustedByWindows() throws Exception {
+        return isTrustedByWindows(caCertificate);
+    }
+
+    public static boolean isTrustedByWindows(X509Certificate certificate) throws Exception {
         KeyStore windowsRoots = KeyStore.getInstance("Windows-ROOT");
         windowsRoots.load(null, null);
         Enumeration<String> aliases = windowsRoots.aliases();
         while (aliases.hasMoreElements()) {
             Certificate trustedCertificate = windowsRoots.getCertificate(aliases.nextElement());
-            if (caCertificate.equals(trustedCertificate)) return true;
+            if (certificate.equals(trustedCertificate)) return true;
         }
         return false;
     }

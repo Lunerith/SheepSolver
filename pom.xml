@@ -21,6 +21,7 @@
     <!-- 统一管理项目级构建属性。 -->
     <properties>
         <java.version>21</java.version>
+        <javafx.version>21.0.6</javafx.version>
     </properties>
 
     <!-- 覆盖传递依赖版本，避免引入存在已知漏洞的旧版本。 -->
@@ -43,6 +44,23 @@
 
     <!-- 应用运行与测试所需依赖。 -->
     <dependencies>
+
+        <dependency>
+            <groupId>net.java.dev.jna</groupId>
+            <artifactId>jna-platform</artifactId>
+            <version>5.17.0</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-controls</artifactId>
+            <version>${javafx.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-web</artifactId>
+            <version>${javafx.version}</version>
+        </dependency>
 
         <!-- 解析游戏牌局 JSON 响应，并生成可视化步骤数据。 -->
         <dependency>

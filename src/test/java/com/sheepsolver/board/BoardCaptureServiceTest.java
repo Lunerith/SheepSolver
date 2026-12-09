@@ -4,6 +4,9 @@ import com.sheepsolver.solver.GameSolver;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -18,11 +21,51 @@ class BoardCaptureServiceTest {
             CapturedMatch match = awaitMatch(service);
             assertNotNull(match);
             assertEquals(2, match.levels().size());
+            assertEquals(CapturedMatch.MatchMode.DAILY, match.mode());
             for (GameLevel level : match.levels()) {
                 assertEquals(3, level.cards().size());
                 assertTrue(level.cards().stream().allMatch(c -> c.type() == 1));
                 assertTrue(new GameSolver().solve(level).solved());
             }
+        } finally { service.stopWorldCaptureExecutor(); }
+    }
+
+    @Test void enteringAnotherModeInvalidatesAnOlderBoardStillBeingDecoded() throws Exception {
+        CountDownLatch worldLoading = new CountDownLatch(1), releaseWorld = new CountDownLatch(1);
+        AtomicBoolean first = new AtomicBoolean(true);
+        var service = new BoardCaptureService(id -> {
+            if (first.getAndSet(false)) {
+                worldLoading.countDown();
+                try { if (!releaseWorld.await(3, TimeUnit.SECONDS)) throw new java.io.IOException("timeout"); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new java.io.IOException(e); }
+            }
+            return map();
+        });
+        try {
+            service.acceptWorldGameStartResponse(response(false, "[1,2,3,4]"));
+            assertTrue(worldLoading.await(3, TimeUnit.SECONDS));
+            service.acceptMapInfoResponse(response(false, "[5,6,7,8]"));
+            releaseWorld.countDown();
+            CapturedMatch latest = awaitMatch(service);
+            assertNotNull(latest);
+            assertEquals(CapturedMatch.MatchMode.DAILY, latest.mode());
+            assertNull(service.pollCapturedMatch());
+        } finally { releaseWorld.countDown(); service.stopWorldCaptureExecutor(); }
+    }
+
+    @Test void everyNewEntryInvalidatesQueuedBoardAndLateResponse() throws Exception {
+        var service = new BoardCaptureService(id -> map());
+        try {
+            long old = service.beginCapture(CapturedMatch.MatchMode.WORLD);
+            long current = service.beginCapture(CapturedMatch.MatchMode.DAILY);
+            service.acceptWorldGameStartResponse(response(false, "[1,2,3,4]"), old);
+            service.acceptMapInfoResponse(response(false, "[1,2,3,4]"), current);
+            assertEquals(CapturedMatch.MatchMode.DAILY, awaitMatch(service).mode());
+            service.acceptWorldGameStartResponse(response(false, "[1,2,3,4]"));
+            assertEquals(CapturedMatch.MatchMode.WORLD, awaitMatch(service).mode());
+            long next = service.beginCapture(CapturedMatch.MatchMode.WORLD);
+            service.acceptWorldGameStartResponse(response(false, "[1,2,3,4]"), next);
+            assertEquals(CapturedMatch.MatchMode.WORLD, awaitMatch(service).mode());
         } finally { service.stopWorldCaptureExecutor(); }
     }
 

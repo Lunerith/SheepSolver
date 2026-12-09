@@ -34,7 +34,7 @@ public class SolutionGuideWriter {
         Files.createDirectories(GUIDE_DIRECTORY);
         String timestamp = FILE_TIME.format(match.capturedAt());
         Path output = GUIDE_DIRECTORY.resolve("牌局-%s-%s.html".formatted(timestamp, match.id()));
-        String html = loadTemplate().replace("__BOARD_DATA__", objectMapper.writeValueAsString(toJson(match, results)));
+        String html = render(match, results);
         Files.writeString(output, html, StandardCharsets.UTF_8);
         log.info("逐步解题页面已生成：{}", output.toAbsolutePath());
         if (Desktop.isDesktopSupported()) {
@@ -45,6 +45,12 @@ public class SolutionGuideWriter {
             }
         }
         return output;
+    }
+
+    /** Render directly into the desktop view without creating a file. */
+    public String render(CapturedMatch match, List<SolveResult> results) throws IOException {
+        String data = objectMapper.writeValueAsString(toJson(match, results)).replace("<", "\\u003c");
+        return loadTemplate().replace("__BOARD_DATA__", data);
     }
 
     private String loadTemplate() throws IOException {
@@ -59,6 +65,7 @@ public class SolutionGuideWriter {
     private ObjectNode toJson(CapturedMatch match, List<SolveResult> results) throws IOException {
         ObjectNode root = objectMapper.createObjectNode();
         root.put("id", match.id());
+        root.put("mode", match.mode().label());
         root.put("capturedAt", match.capturedAt().toString());
         ObjectNode icons = root.putObject("icons");
         for (var entry : CardIconCatalog.load().entrySet()) {
@@ -79,6 +86,7 @@ public class SolutionGuideWriter {
                 levelNode.put("lightningCollectCount", level.lightningConfig().collectCount());
             }
             levelNode.put("solved", result != null && result.solved());
+            levelNode.put("pending", result == null);
             levelNode.put("solveMessage", result == null ? "未求解" : result.message());
             levelNode.put("exploredStates", result == null ? 0 : result.exploredStates());
             levelNode.put("elapsedMs", result == null ? 0 : result.elapsed().toMillis());

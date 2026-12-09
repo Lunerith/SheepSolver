@@ -21,9 +21,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 
 @Slf4j
 @Component
+@ConditionalOnProperty(name = "sheep.ui", havingValue = "cli")
 @AllArgsConstructor
 public class SheepCommandLineRunner implements CommandLineRunner {
 

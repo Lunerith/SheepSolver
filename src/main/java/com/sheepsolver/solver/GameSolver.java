@@ -57,7 +57,7 @@ public class GameSolver {
         List<Integer> path = search.path;
         long explored = search.explored;
         boolean reverseUsed = false;
-        if (!solved && search.timedOut && System.nanoTime() < start + DEFAULT_TIME_LIMIT_NANOS) {
+        if (!solved && search.timedOut && !Thread.currentThread().isInterrupted() && System.nanoTime() < start + DEFAULT_TIME_LIMIT_NANOS) {
             log.info("正向搜索达到预算，开始逆向搜索");
             ReverseBeamSearch.Result reverse = ReverseBeamSearch.solve(cards, start + DEFAULT_TIME_LIMIT_NANOS);
             explored += reverse.visited();
@@ -302,7 +302,7 @@ public class GameSolver {
                 activeTriggerBucket.postTriggerNodes++;
             }
             if (terminal) return true;
-            if (++explored > nodeLimit || (explored & 1023) == 0 && System.nanoTime() > deadlineNanos) {
+            if (++explored > nodeLimit || (explored & 1023) == 0 && (Thread.currentThread().isInterrupted() || System.nanoTime() > deadlineNanos)) {
                 timedOut = true;
                 return false;
             }
@@ -832,7 +832,7 @@ public class GameSolver {
 
         private boolean dfs(int cardsRemaining) {
             if (cardsRemaining == 0) return trayCount == 0;
-            if (++explored > nodeLimit || (explored & 1023) == 0 && System.nanoTime() > deadlineNanos) {
+            if (++explored > nodeLimit || (explored & 1023) == 0 && (Thread.currentThread().isInterrupted() || System.nanoTime() > deadlineNanos)) {
                 timedOut = true;
                 return false;
             }

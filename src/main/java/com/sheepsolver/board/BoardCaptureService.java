@@ -26,6 +26,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.function.Consumer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -47,6 +48,43 @@ public class BoardCaptureService {
     });
     private volatile String lastCaptureId;
     private volatile PendingWorld pendingWorld;
+    private final Object captureLock = new Object();
+    private long captureGeneration;
+    public record CaptureEvent(long generation, CapturedMatch.MatchMode mode) {}
+    public record CaptureError(long generation, String message) {}
+    private volatile Consumer<CaptureEvent> captureStartListener = ignored -> {};
+    private volatile Consumer<CaptureError> captureErrorListener = ignored -> {};
+
+    public void setCaptureStartListener(Consumer<CaptureEvent> listener) {
+        captureStartListener = listener == null ? ignored -> {} : listener;
+    }
+
+    public void setCaptureErrorListener(Consumer<CaptureError> listener) {
+        captureErrorListener = listener == null ? ignored -> {} : listener;
+    }
+
+    public long beginCapture(CapturedMatch.MatchMode mode) {
+        long generation;
+        synchronized (captureLock) {
+            generation = ++captureGeneration;
+            pendingWorld = null;
+            lastCaptureId = null;
+            capturedMatches.clear();
+        }
+        captureStartListener.accept(new CaptureEvent(generation, mode));
+        return generation;
+    }
+
+    public boolean isCurrentCapture(long generation) {
+        synchronized (captureLock) { return generation == captureGeneration; }
+    }
+
+    public void reportCaptureError(long generation, String message) {
+        if (isCurrentCapture(generation)) {
+            log.warn("{}", message);
+            captureErrorListener.accept(new CaptureError(generation, message));
+        }
+    }
 
     @FunctionalInterface
     interface MapLoader { byte[] load(String md5) throws IOException; }
@@ -56,29 +94,33 @@ public class BoardCaptureService {
     BoardCaptureService(MapLoader mapLoader) { this.mapLoader = mapLoader; }
 
     public void acceptMapInfoResponse(String responseJson) {
+        acceptMapInfoResponse(responseJson, beginCapture(CapturedMatch.MatchMode.DAILY));
+    }
+
+    public void acceptMapInfoResponse(String responseJson, long generation) {
+        if (!isCurrentCapture(generation)) return;
         try {
             JsonNode response = objectMapper.readTree(responseJson);
             if (response.path("err_code").asInt(-1) != 0) {
-                log.warn("普通关卡 map_info_ex 返回错误码：{}", response.path("err_code").asInt(-1));
+                reportCaptureError(generation, "普通关卡返回错误码：" + response.path("err_code").asInt(-1));
                 return;
             }
             JsonNode data = response.path("data");
             String compressedMatchData = data.path("match_data").asText(null);
             if (compressedMatchData == null || compressedMatchData.isBlank()) {
-                startSeededMatch(data, false);
+                startSeededMatch(data, false, generation);
                 return;
             }
-            pendingWorld = null;
 
             String decoded = LzString.decompressFromUtf16(compressedMatchData);
             if (decoded == null || decoded.isBlank()) {
-                log.warn("收到 map_info_ex，但 match_data 解压失败");
+                reportCaptureError(generation, "普通关卡牌面解压失败");
                 return;
             }
 
             JsonNode levelsNode = objectMapper.readTree(decoded);
             if (!levelsNode.isArray() || levelsNode.isEmpty()) {
-                log.warn("收到 map_info_ex，但 match_data 中没有关卡数组");
+                reportCaptureError(generation, "普通关卡响应中没有关卡数组");
                 return;
             }
 
@@ -107,19 +149,21 @@ public class BoardCaptureService {
                         levelMd5, cards));
             }
             if (levels.isEmpty()) {
-                log.warn("match_data 已解压，但没有可识别的牌面数据");
+                reportCaptureError(generation, "普通关卡响应中没有可识别的牌面数据");
                 return;
             }
 
             String signature = sha256(decoded.getBytes(StandardCharsets.UTF_8));
-            if (signature.equals(lastCaptureId)) return;
-            lastCaptureId = signature;
-            CapturedMatch match = new CapturedMatch(signature.substring(0, 12), Instant.now(), levels);
-            capturedMatches.offer(match);
+            CapturedMatch match = new CapturedMatch(signature.substring(0, 12), Instant.now(), levels, CapturedMatch.MatchMode.DAILY, generation);
+            synchronized (captureLock) {
+                if (generation != captureGeneration || signature.equals(lastCaptureId)) return;
+                lastCaptureId = signature;
+                capturedMatches.offer(match);
+            }
             log.info("完整牌局已解析：{} 关，共 {} 张牌", levels.size(),
                     levels.stream().mapToInt(level -> level.cards().size()).sum());
         } catch (Exception e) {
-            log.warn("解析 map_info_ex 牌局失败：{}", e.getMessage());
+            reportCaptureError(generation, "解析普通关卡失败：" + e.getMessage());
             log.debug("牌局解析异常", e);
         }
     }
@@ -130,47 +174,54 @@ public class BoardCaptureService {
 
     /** 接收大世界 game_start；该版本响应直接带有 map_seed，可立即开始还原。 */
     public void acceptWorldGameStartResponse(String responseJson) {
+        acceptWorldGameStartResponse(responseJson, beginCapture(CapturedMatch.MatchMode.WORLD));
+    }
+
+    public void acceptWorldGameStartResponse(String responseJson, long generation) {
+        if (!isCurrentCapture(generation)) return;
         try {
             JsonNode response = objectMapper.readTree(responseJson);
             if (response.path("err_code").asInt(-1) != 0) {
-                log.warn("大世界 game_start 返回错误码：{}", response.path("err_code").asInt(-1));
+                reportCaptureError(generation, "大世界返回错误码：" + response.path("err_code").asInt(-1));
                 return;
             }
             JsonNode data = response.path("data");
             String runtimeMatchData = data.path("match_data").asText("");
             if (!runtimeMatchData.isBlank()) {
-                log.warn("大世界 game_start 同时包含 match_data；当前模型尚未将运行时牌面与闪电配置合并，已跳过静态地图求解，避免使用可能过期的牌型");
+                reportCaptureError(generation, "大世界包含尚未支持的运行时牌面，已停止还原");
                 return;
             }
-            startSeededMatch(data, true);
+            startSeededMatch(data, true, generation);
         } catch (Exception e) {
-            log.warn("解析大世界 game_start 失败：{}", e.getMessage());
+            reportCaptureError(generation, "解析大世界失败：" + e.getMessage());
         }
     }
 
-    private void startSeededMatch(JsonNode data, boolean world) {
-        pendingWorld = null;
+    private void startSeededMatch(JsonNode data, boolean world, long generation) {
         String mode = world ? "大世界" : "普通关卡";
         if (data.path("need_seed").asBoolean(false)) {
-            log.warn("{}需要额外的种子请求，当前尚不支持恢复，已停止还原", mode);
+            reportCaptureError(generation, mode + "需要额外的种子请求，当前尚不支持恢复");
             return;
         }
         JsonNode maps = data.path("map_md5");
         List<String> mapMd5 = new ArrayList<>();
         if (maps.isArray()) for (JsonNode value : maps) {
             if (!value.isTextual() || !value.asText().matches("(?i)[a-f0-9]{32}")) {
-                log.warn("{}地图标识无效，已停止还原", mode);
+                reportCaptureError(generation, mode + "地图标识无效，已停止还原");
                 return;
             }
             mapMd5.add(value.asText().toLowerCase(java.util.Locale.ROOT));
         }
         int[] seed = parseSeed(data.path("map_seed"));
         if (mapMd5.isEmpty() || seed == null || Arrays.stream(seed).allMatch(value -> value == 0)) {
-            log.warn("{}缺少有效地图标识或种子，无法还原牌面", mode);
+            reportCaptureError(generation, mode + "缺少有效地图标识或种子，无法还原牌面");
             return;
         }
-        PendingWorld pending = new PendingWorld(mapMd5, seed, Instant.now(), world);
-        pendingWorld = pending;
+        PendingWorld pending = new PendingWorld(mapMd5, seed, Instant.now(), world, generation);
+        synchronized (captureLock) {
+            if (generation != captureGeneration) return;
+            pendingWorld = pending;
+        }
         log.info("收到{}牌局信息：{} 张地图，种子已下发，正在还原牌面", mode, mapMd5.size());
         worldCaptureExecutor.execute(() -> buildWorldMatch(pending));
     }
@@ -214,23 +265,24 @@ public class BoardCaptureService {
                 throw new IOException("只还原到 " + decodedMaps.size() + "/" + pending.mapMd5.size()
                         + " 张地图，暂不提交不完整的牌局");
             }
-            if (pendingWorld != pending) return;
             String signature = sha256(((pending.world ? "world:" : "daily:") + String.join(",", pending.mapMd5) + ":" + Arrays.toString(pending.seed))
                     .getBytes(StandardCharsets.UTF_8));
-            if (signature.equals(lastCaptureId)) {
-                pending.completed.set(true);
-                return;
-            }
-            lastCaptureId = signature;
             List<GameLevel> levels = new ArrayList<>(decodedMaps.size());
             for (int i = 0; i < decodedMaps.size(); i++) {
                 java.util.Map.Entry<String, WorldMapDecoder.DecodedMap> entry = decodedMaps.get(i);
                 WorldMapDecoder.DecodedMap map = entry.getValue();
                 levels.add(new GameLevel(i + 1, map.levelKey(), entry.getKey(), map.cards(), map.lightningConfig()));
             }
-            CapturedMatch match = new CapturedMatch(signature.substring(0, 12), pending.capturedAt, levels);
-            capturedMatches.offer(match);
-            pending.completed.set(true);
+            CapturedMatch match = new CapturedMatch(signature.substring(0, 12), pending.capturedAt, levels,
+                    pending.world ? CapturedMatch.MatchMode.WORLD : CapturedMatch.MatchMode.DAILY, pending.generation);
+            synchronized (captureLock) {
+                if (pendingWorld != pending || pending.generation != captureGeneration) return;
+                if (!signature.equals(lastCaptureId)) {
+                    lastCaptureId = signature;
+                    capturedMatches.offer(match);
+                }
+                pending.completed.set(true);
+            }
             int totalCards = levels.stream().mapToInt(level -> level.cards().size()).sum();
             String levelSummary = levels.stream()
                     .map(level -> "第 %d 关 %d 张".formatted(level.levelIndex(), level.cards().size()))
@@ -243,7 +295,7 @@ public class BoardCaptureService {
             log.info("{}完整牌局已还原：{} 关，共 {} 张牌（{}）{}", pending.world ? "大世界" : "普通关卡", levels.size(), totalCards, levelSummary,
                     lightningSummary.isBlank() ? "" : "；" + lightningSummary);
         } catch (Exception e) {
-            if (pendingWorld == pending) log.warn("{}牌局还原失败：{}", pending.world ? "大世界" : "普通关卡", e.getMessage());
+            if (pendingWorld == pending) reportCaptureError(pending.generation, (pending.world ? "大世界" : "普通关卡") + "牌局还原失败：" + e.getMessage());
         } finally {
             pending.building.set(false);
         }
@@ -318,10 +370,10 @@ public class BoardCaptureService {
         worldCaptureExecutor.shutdownNow();
     }
 
-    private record PendingWorld(List<String> mapMd5, int[] seed, Instant capturedAt, boolean world,
+    private record PendingWorld(List<String> mapMd5, int[] seed, Instant capturedAt, boolean world, long generation,
                                 AtomicBoolean building, AtomicBoolean completed) {
-        private PendingWorld(List<String> mapMd5, int[] seed, Instant capturedAt, boolean world) {
-            this(List.copyOf(mapMd5), seed.clone(), capturedAt, world, new AtomicBoolean(), new AtomicBoolean());
+        private PendingWorld(List<String> mapMd5, int[] seed, Instant capturedAt, boolean world, long generation) {
+            this(List.copyOf(mapMd5), seed.clone(), capturedAt, world, generation, new AtomicBoolean(), new AtomicBoolean());
         }
     }
 

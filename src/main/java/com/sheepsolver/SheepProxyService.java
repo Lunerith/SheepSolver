@@ -10,9 +10,12 @@ import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.InflaterInputStream;
@@ -35,6 +38,7 @@ import org.littleshoot.proxy.HttpFiltersSourceAdapter;
 import org.littleshoot.proxy.HttpProxyServer;
 import org.littleshoot.proxy.impl.DefaultHttpProxyServer;
 import org.springframework.stereotype.Service;
+import com.sheepsolver.board.CapturedMatch.MatchMode;
 
 @Slf4j
 @Service
@@ -61,6 +65,49 @@ public class SheepProxyService {
 
     public boolean caKeyStoreExists() {
         return Files.exists(CA_KEY_STORE);
+    }
+
+    public record CertificateState(boolean hasKeyStore, boolean hasCertificate, boolean trusted) {}
+
+    /** Inspect the local public certificate without reading or changing its private key. */
+    public CertificateState inspectCertificate() throws Exception {
+        boolean hasKeyStore = Files.isRegularFile(CA_KEY_STORE);
+        boolean hasCertificate = Files.isRegularFile(CA_CERTIFICATE);
+        if (!hasKeyStore || !hasCertificate) return new CertificateState(hasKeyStore, hasCertificate, false);
+        try (InputStream input = Files.newInputStream(CA_CERTIFICATE)) {
+            X509Certificate certificate = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(input);
+            return new CertificateState(true, true, SheepMitmManager.isTrustedByWindows(certificate));
+        }
+    }
+
+    /** Create or unlock the local CA and return whether Windows trusts it. */
+    public boolean prepareCertificate(char[] caPassword) throws Exception {
+        return new SheepMitmManager(CA_KEY_STORE, CA_CERTIFICATE, caPassword).isTrustedByWindows();
+    }
+
+    /** Create a new CA only when no existing private key store is present. */
+    public void createCertificate(char[] caPassword) throws Exception {
+        if (caKeyStoreExists()) throw new IllegalStateException("已存在证书密钥库，请输入原密码验证");
+        new SheepMitmManager(CA_KEY_STORE, CA_CERTIFICATE, caPassword);
+    }
+
+    /** Called only from the explicit desktop install button. */
+    public void installCertificate(char[] caPassword) throws Exception {
+        SheepMitmManager manager = new SheepMitmManager(CA_KEY_STORE, CA_CERTIFICATE, caPassword);
+        if (manager.isTrustedByWindows()) return;
+        Process process = new ProcessBuilder("certutil.exe", "-user", "-addstore", "Root",
+                CA_CERTIFICATE.toAbsolutePath().toString()).redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        if (!process.waitFor(60, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            throw new IllegalStateException("安装证书超时，请检查 Windows 是否在等待确认");
+        }
+        if (process.exitValue() != 0) {
+            throw new IllegalStateException("Windows 未能安装证书（退出码 " + process.exitValue() + "）");
+        }
+        if (!manager.isTrustedByWindows()) {
+            throw new IllegalStateException("证书安装后未在 Windows 受信任根证书库中找到");
+        }
     }
 
     public void startProxy(char[] caPassword) {
@@ -102,6 +149,8 @@ public class SheepProxyService {
         boolean captureGameTraffic = isGameHost(host);
         String target = SENSITIVE_QUERY_VALUE.matcher(originalRequest.uri()).replaceAll("$1[REDACTED]");
         String requestLabel = originalRequest.method() + " " + host + target;
+        boolean dailyStart = captureGameTraffic && requestLabel.matches(".*?/sheep/v1/game/map_info_ex(?:\\?.*)?$");
+        boolean worldStart = captureGameTraffic && requestLabel.matches(".*?/sheep/v1/game/world/game_start(?:\\?.*)?$");
         String requestContentType = originalRequest.headers().get(HttpHeaderNames.CONTENT_TYPE, "");
         String requestContentEncoding = originalRequest.headers().get(HttpHeaderNames.CONTENT_ENCODING, "");
         boolean websocketUpgrade = originalRequest.headers()
@@ -116,6 +165,7 @@ public class SheepProxyService {
             private String responseContentType = "";
              private String responseContentEncoding = "";
             private int responseStatus;
+            private long captureToken = -1;
 
             @Override
             public HttpResponse proxyToServerRequest(@NonNull HttpObject httpObject) {
@@ -133,6 +183,9 @@ public class SheepProxyService {
 
             @Override
             public HttpResponse clientToProxyRequest(@NonNull HttpObject httpObject) {
+                if (httpObject instanceof HttpRequest && (dailyStart || worldStart)) {
+                    captureToken = boardCaptureService.beginCapture(worldStart ? MatchMode.WORLD : MatchMode.DAILY);
+                }
                 if (captureGameTraffic && httpObject instanceof HttpRequest) {
                     log.info("HTTP 请求：{}", requestLabel);
                 }
@@ -165,25 +218,27 @@ public class SheepProxyService {
                             logPayload("响应载荷", requestLabel, responseBody, responseBodySize, responseContentType,
                                     responseContentEncoding);
                         }
-                        if (captureGameTraffic && requestLabel.contains("/sheep/v1/game/world/game_start")) {
+                        if (worldStart && captureToken >= 0) {
                             try {
                                 byte[] decoded = decodeContentEncoding(body, responseContentEncoding);
                                 boardCaptureService.acceptWorldGameStartResponse(
-                                        new String(decoded, StandardCharsets.UTF_8));
+                                        new String(decoded, StandardCharsets.UTF_8), captureToken);
                             } catch (IOException e) {
                                 log.warn("world/game_start 响应解压失败：{}", e.getMessage());
+                                boardCaptureService.reportCaptureError(captureToken, "大世界响应解压失败");
                             }
                         }
                         if (captureGameTraffic
                                 && requestLabel.contains("cat-match-static.easygame2021.com/maps/")) {
                             boardCaptureService.acceptWorldMapResponse(requestLabel, responseStatus, body);
                         }
-                        if (captureGameTraffic && requestLabel.matches(".*?/sheep/v1/game/map_info_ex(?:\\?.*)?$")) {
+                        if (dailyStart && captureToken >= 0) {
                             try {
                                 byte[] decoded = decodeContentEncoding(body, responseContentEncoding);
-                                boardCaptureService.acceptMapInfoResponse(new String(decoded, StandardCharsets.UTF_8));
+                                boardCaptureService.acceptMapInfoResponse(new String(decoded, StandardCharsets.UTF_8), captureToken);
                             } catch (IOException e) {
                                 log.warn("map_info_ex 响应解压失败：{}", e.getMessage());
+                                boardCaptureService.reportCaptureError(captureToken, "普通关卡响应解压失败");
                             }
                         }
                     }
