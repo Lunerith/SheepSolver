@@ -47,17 +47,20 @@ public class WindowsWinInetStore {
      * @param settings 待写入的代理设置
      */
     public void write(WindowsProxySettings settings) {
-        Option[] options = createOptions(FLAGS, SERVER, BYPASS);
+        Option[] options = createOptions(FLAGS, SERVER, BYPASS, AUTO_CONFIG);
         options[0].value.setType(int.class);
         options[0].value.number = settings.flags();
 
         Memory server = createWideString(settings.server());
         Memory bypass = createWideString(settings.bypass());
+        Memory autoConfig = createWideString(settings.autoConfigUrl());
 
         options[1].value.setType(Pointer.class);
         options[1].value.pointer = server;
         options[2].value.setType(Pointer.class);
         options[2].value.pointer = bypass;
+        options[3].value.setType(Pointer.class);
+        options[3].value.pointer = autoConfig;
 
         for (Option option : options) option.write();
 
