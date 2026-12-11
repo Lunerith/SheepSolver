@@ -77,6 +77,16 @@ public class CertificateService {
     }
 
     /**
+     * 从已有密钥库恢复缺失的公开证书
+     *
+     * @return 恢复后的证书公开信息
+     */
+    public CertificateInfoVO restoreMissingCertificate() {
+        CertificateMaterial material = cryptoService.restoreMissingCertificate();
+        return certificateInfoAssembler.toVO(material.certificate());
+    }
+
+    /**
      * 安装证书到 Windows 当前用户的受信任根证书库
      */
     public void install() {
