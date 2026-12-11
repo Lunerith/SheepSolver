@@ -1,0 +1,32 @@
+# Spring 配置
+spring:
+  main:
+    web-application-type: none
+    banner-mode: off
+
+# 项目配置
+sheep:
+  proxy:
+    listen-address: 127.0.0.1
+    listen-port: 8899
+    max-capture-body-bytes: 8388608
+    system-proxy-enabled: true
+    certificate:
+      key-store-path: ${user.home}/.sheepsolver/proxy-ca.p12
+      certificate-path: ${user.home}/.sheepsolver/proxy-ca.cer
+  board:
+    map-cache-directory: ${user.home}/.sheepsolver/maps
+    map-base-url: https://cat-match-static.easygame2021.com/maps/
+    max-map-bytes: 8388608
+    connect-timeout-millis: 5000
+    read-timeout-millis: 10000
+
+# 日志配置
+logging:
+  level:
+    root: INFO
+    com.sheepsolver: DEBUG
+    org.littleshoot.proxy: WARN
+    io.netty: WARN
+  file:
+    name: ${user.home}/.sheepsolver/captures/sheep-traffic.log
