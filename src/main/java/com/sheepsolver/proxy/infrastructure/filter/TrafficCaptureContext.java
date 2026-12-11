@@ -26,6 +26,7 @@ public final class TrafficCaptureContext {
     private long responseSize;
     private int responseStatus;
     private final int maxBodyBytes;
+    private final long captureGeneration;
     private boolean requestTruncated;
     private boolean responseTruncated;
     private String responseEncoding = "";
@@ -92,6 +93,7 @@ public final class TrafficCaptureContext {
     public TrafficCaptureResult complete() {
         return new TrafficCaptureResult(
                 trafficType,
+                captureGeneration,
                 method,
                 host,
                 path,
@@ -118,19 +120,15 @@ public final class TrafficCaptureContext {
      * @param isRequest   是否为请求正文
      */
     private void append(ByteArrayOutputStream target, ByteBuf source, int length, boolean isRequest) {
+        if (length == 0) return;
+
         int remaining = maxBodyBytes - target.size();
-
-        if (remaining <= 0) {
-            if (isRequest) requestTruncated = true;
-            else responseTruncated = true;
-            return;
+        int copied = Math.min(Math.max(remaining, 0), length);
+        if (copied > 0) {
+            byte[] bytes = new byte[copied];
+            source.getBytes(source.readerIndex(), bytes);
+            target.writeBytes(bytes);
         }
-
-        int copied = Math.min(remaining, length);
-        byte[] bytes = new byte[copied];
-
-        source.getBytes(source.readerIndex(), bytes);
-        target.writeBytes(bytes);
 
         if (copied < length) {
             if (isRequest) requestTruncated = true;

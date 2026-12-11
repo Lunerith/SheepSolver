@@ -6,6 +6,7 @@ import com.sheepsolver.proxy.domain.enums.GameTrafficType;
  * 一次游戏 HTTP 交互的采集结果
  *
  * @param trafficType          游戏流量类型
+ * @param captureGeneration   牌局请求代际, 非牌局请求为 0
  * @param method               HTTP 请求方法
  * @param host                 请求主机
  * @param path                 请求路径
@@ -25,6 +26,7 @@ import com.sheepsolver.proxy.domain.enums.GameTrafficType;
  */
 public record TrafficCaptureResult(
         GameTrafficType trafficType,
+        long captureGeneration,
         String method,
         String host,
         String path,

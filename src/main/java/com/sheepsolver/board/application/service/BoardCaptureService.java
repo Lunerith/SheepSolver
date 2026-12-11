@@ -29,7 +29,6 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.atomic.AtomicLong;
 
 import static com.sheepsolver.board.domain.constants.BoardConstants.MAP_SEED_COMPONENT_COUNT;
 
@@ -50,7 +49,8 @@ public class BoardCaptureService {
     private final StaticMapStore staticMapStore;
     private volatile BoardRestoreSession currentSession;
     private final DailyMatchDataParser dailyMatchDataParser;
-    private final AtomicLong generationSequence = new AtomicLong();
+    private final Object captureLock = new Object();
+    private long generationSequence;
     private final BlockingQueue<CapturedMatch> capturedMatches = new LinkedBlockingQueue<>();
     private final ExecutorService restoreExecutor = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "sheep-board-restore");
@@ -61,10 +61,10 @@ public class BoardCaptureService {
     /**
      * 接收普通关卡牌局信息响应
      *
+     * @param generation 牌局请求代际
      * @param responseBody 已解码的 HTTP 响应正文
      */
-    public void acceptDailyMapInfoResponse(byte[] responseBody) {
-        long generation = beginNewCapture();
+    public void acceptDailyMapInfoResponse(long generation, byte[] responseBody) {
         try {
             JsonNode response = objectMapper.readTree(new String(responseBody, StandardCharsets.UTF_8));
             if (response.path("err_code").asInt(-1) != 0) {
@@ -76,30 +76,20 @@ public class BoardCaptureService {
             String matchData = data.path("match_data").asText("");
             if (!matchData.isBlank()) {
                 CapturedMatch match = dailyMatchDataParser.parse(matchData, data.path("map_md5"));
-                publish(match);
+                publish(generation, null, match);
                 return;
             }
 
-            if (data.path("need_seed").asBoolean(false)) {
-                log.warn("普通关卡需要额外的种子请求, 当前等待种子响应");
-                currentSession = new BoardRestoreSession(
-                        generation,
-                        MatchMode.DAILY,
-                        readMapMd5(data.path("map_md5")),
-                        null,
-                        RestoreState.WAITING_SEED
-                );
-                return;
-            }
-
-            currentSession = new BoardRestoreSession(
-                    generation,
-                    MatchMode.DAILY,
-                    readMapMd5(data.path("map_md5")),
-                    readSeed(data.path("map_seed")),
-                    RestoreState.WAITING_MAPS
+            List<String> mapMd5 = readMapMd5(data.path("map_md5"));
+            boolean needSeed = data.path("need_seed").asBoolean(false);
+            BoardRestoreSession session = new BoardRestoreSession(
+                    generation, MatchMode.DAILY, mapMd5,
+                    needSeed ? null : readSeed(data.path("map_seed")),
+                    needSeed ? RestoreState.WAITING_SEED : RestoreState.WAITING_MAPS
             );
-            scheduleRestore(currentSession);
+            if (!installSession(generation, session)) return;
+            if (needSeed) log.warn("普通关卡需要额外的种子请求, 当前等待种子响应");
+            else scheduleRestore(session);
         } catch (Exception exception) {
             log.warn("解析普通关卡牌局失败：{}", exception.getMessage());
             log.debug("普通关卡牌局解析异常", exception);
@@ -109,10 +99,10 @@ public class BoardCaptureService {
     /**
      * 接收大世界牌局启动响应
      *
+     * @param generation 牌局请求代际
      * @param responseBody 已解码的 HTTP 响应正文
      */
-    public void acceptWorldGameStartResponse(byte[] responseBody) {
-        long generation = beginNewCapture();
+    public void acceptWorldGameStartResponse(long generation, byte[] responseBody) {
         try {
             JsonNode response = objectMapper.readTree(new String(responseBody, StandardCharsets.UTF_8));
             if (response.path("err_code").asInt(-1) != 0) {
@@ -123,32 +113,20 @@ public class BoardCaptureService {
             JsonNode data = response.path("data");
             String matchData = data.path("match_data").asText("");
             if (!matchData.isBlank()) {
-                // 待确认大世界运行时 match_data 格式后接入独立解析器
                 log.warn("大世界返回运行时 match_data, 当前暂不生成牌面");
                 return;
             }
 
             List<String> mapMd5 = readMapMd5(data.path("map_md5"));
-            if (data.path("need_seed").asBoolean(false)) {
-                currentSession = new BoardRestoreSession(
-                        generation,
-                        MatchMode.WORLD,
-                        mapMd5,
-                        null,
-                        RestoreState.WAITING_SEED
-                );
-                log.warn("大世界需要额外的种子请求, 当前等待种子响应");
-                return;
-            }
-
-            currentSession = new BoardRestoreSession(
-                    generation,
-                    MatchMode.WORLD,
-                    mapMd5,
-                    readSeed(data.path("map_seed")),
-                    RestoreState.WAITING_MAPS
+            boolean needSeed = data.path("need_seed").asBoolean(false);
+            BoardRestoreSession session = new BoardRestoreSession(
+                    generation, MatchMode.WORLD, mapMd5,
+                    needSeed ? null : readSeed(data.path("map_seed")),
+                    needSeed ? RestoreState.WAITING_SEED : RestoreState.WAITING_MAPS
             );
-            scheduleRestore(currentSession);
+            if (!installSession(generation, session)) return;
+            if (needSeed) log.warn("大世界需要额外的种子请求, 当前等待种子响应");
+            else scheduleRestore(session);
         } catch (Exception exception) {
             log.warn("解析大世界牌局失败：{}", exception.getMessage());
             log.debug("大世界牌局解析异常", exception);
@@ -172,8 +150,9 @@ public class BoardCaptureService {
             restoreExecutor.execute(() -> {
                 try {
                     staticMapStore.save(md5, body);
-                    if (session == currentSession && session.state() == RestoreState.WAITING_MAPS && session.mapMd5().contains(md5)) {
-                        scheduleRestore(session);
+                    BoardRestoreSession waiting = currentSession;
+                    if (waiting != null && waiting.state() == RestoreState.WAITING_MAPS && waiting.mapMd5().contains(md5)) {
+                        scheduleRestore(waiting);
                     }
                 } catch (Exception exception) { log.warn("缓存静态地图失败（{}）：{}", md5, exception.getMessage()); }
             });
@@ -185,18 +164,6 @@ public class BoardCaptureService {
             if (session != currentSession || session.state() != RestoreState.WAITING_MAPS) return;
             scheduleRestore(session);
         });
-    }
-
-    /**
-     * 接收未来识别出的额外种子响应
-     *
-     * @param seed 地图种子
-     */
-    public void acceptAdditionalSeed(int[] seed) {
-        BoardRestoreSession session = currentSession;
-        if (session == null || session.state() != RestoreState.WAITING_SEED) return;
-        session.acceptSeed(seed);
-        scheduleRestore(session);
     }
 
     /**
@@ -217,15 +184,34 @@ public class BoardCaptureService {
     }
 
     /**
-     * 开始新牌局捕获并使上一牌局失效
+     * 在牌局请求被识别时开始捕获并使上一会话失效
      *
-     * @return 新牌局捕获代际
+     * @return 牌局请求代际
      */
-    private long beginNewCapture() {
-        BoardRestoreSession previous = currentSession;
-        if (previous != null) previous.markStale();
-        currentSession = null;
-        return generationSequence.incrementAndGet();
+    public long beginCaptureRequest() {
+        synchronized (captureLock) {
+            if (currentSession != null) currentSession.markStale();
+            currentSession = null;
+            return ++generationSequence;
+        }
+    }
+
+    /**
+     * 安装仍属于当前请求的会话
+     *
+     * @param generation 牌局请求代际
+     * @param session 待安装的会话
+     * @return 是否安装成功
+     */
+    private boolean installSession(long generation, BoardRestoreSession session) {
+        synchronized (captureLock) {
+            if (generation <= 0 || generation != generationSequence) {
+                session.markStale();
+                return false;
+            }
+            currentSession = session;
+            return true;
+        }
     }
 
     /**
@@ -266,14 +252,8 @@ public class BoardCaptureService {
                     ));
                 }
 
-                if (session != currentSession) {
-                    session.markStale();
-                    return;
-                }
-
                 String id = CapturedMatchIdGenerator.fromSeededMatch(session.mode(), session.mapMd5(), seed);
-                publish(new CapturedMatch(id, Instant.now(), session.mode(), levels));
-                session.markReady();
+                publish(session.generation(), session, new CapturedMatch(id, Instant.now(), session.mode(), levels));
             } catch (Exception exception) {
                 if (session == currentSession) {
                     session.markFailed();
@@ -285,18 +265,27 @@ public class BoardCaptureService {
     }
 
     /**
-     * 发布完整牌局并过滤重复结果
+     * 发布当前代际的完整牌局并过滤重复结果
      *
+     * @param generation 牌局请求代际
+     * @param session 静态地图会话, 运行时牌局可为 null
      * @param match 已经还原完成的牌局
      */
-    private void publish(CapturedMatch match) {
-        if (match.id().equals(lastCaptureId)) return;
-        capturedMatches.add(match);
-        lastCaptureId = match.id();
-        log.info("牌局已还原：mode={}, levels={}, cards={}",
-                match.mode(),
-                match.levels().size(),
-                match.levels().stream().mapToInt(level -> level.cards().size()).sum());
+    private void publish(long generation, BoardRestoreSession session, CapturedMatch match) {
+        synchronized (captureLock) {
+            if (generation <= 0 || generation != generationSequence || (session != null && session != currentSession)) {
+                if (session != null) session.markStale();
+                return;
+            }
+            if (!match.id().equals(lastCaptureId)) {
+                capturedMatches.add(match);
+                lastCaptureId = match.id();
+                log.info("牌局已还原：mode={}, levels={}, cards={}",
+                        match.mode(), match.levels().size(),
+                        match.levels().stream().mapToInt(level -> level.cards().size()).sum());
+            }
+            if (session != null) session.markReady();
+        }
     }
 
     /**

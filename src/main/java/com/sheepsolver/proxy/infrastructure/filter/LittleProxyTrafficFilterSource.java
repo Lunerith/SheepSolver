@@ -44,7 +44,8 @@ public final class LittleProxyTrafficFilterSource extends HttpFiltersSourceAdapt
         GameTrafficType trafficType = GameTrafficSelector.select(method, host, originalRequest.uri());
 
         if (trafficType == GameTrafficType.OTHER) return new HttpFiltersAdapter(originalRequest, ctx);
-        TrafficCaptureContext captureContext = new TrafficCaptureContext(maxBodyBytes, host, path, method, trafficType);
+        long generation = trafficCaptureService.beginRequest(trafficType);
+        TrafficCaptureContext captureContext = new TrafficCaptureContext(maxBodyBytes, generation, host, path, method, trafficType);
 
         return new HttpFiltersAdapter(originalRequest, ctx) {
 

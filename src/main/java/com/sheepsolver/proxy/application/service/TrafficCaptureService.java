@@ -25,6 +25,19 @@ public class TrafficCaptureService {
     private final BoardCaptureService boardCaptureService;
 
     /**
+     * 为牌局请求分配代际
+     *
+     * @param trafficType 游戏流量类型
+     * @return 牌局代际, 非牌局请求返回 0
+     */
+    public long beginRequest(GameTrafficType trafficType) {
+        if (trafficType == GameTrafficType.DAILY_MAP_INFO || trafficType == GameTrafficType.WORLD_GAME_START) {
+            return boardCaptureService.beginCaptureRequest();
+        }
+        return 0;
+    }
+
+    /**
      * 接收一次完整的游戏流量采集结果
      *
      * @param result HTTP 交互采集结果
@@ -57,8 +70,8 @@ public class TrafficCaptureService {
                     decodedResponse.length
             );
             switch (result.trafficType()) {
-                case DAILY_MAP_INFO -> boardCaptureService.acceptDailyMapInfoResponse(decodedResponse);
-                case WORLD_GAME_START -> boardCaptureService.acceptWorldGameStartResponse(decodedResponse);
+                case DAILY_MAP_INFO -> boardCaptureService.acceptDailyMapInfoResponse(result.captureGeneration(), decodedResponse);
+                case WORLD_GAME_START -> boardCaptureService.acceptWorldGameStartResponse(result.captureGeneration(), decodedResponse);
                 case STATIC_MAP -> boardCaptureService.acceptStaticMapResponse(result.path(), result.responseStatus(), decodedResponse);
                 case OTHER -> { }
             }
